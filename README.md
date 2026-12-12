@@ -204,6 +204,25 @@ uv run alembic revision --autogenerate -m "add reviewer notification preference"
 
 ## 開発
 
+### テスト
+
+テストは `src/` と同じ階層の `tests/` に、対象モジュールに対応する `test_*.py` として配置します。
+例えば [案件処理](src/core/services/review.py) のテストは [tests/core/services/test_review.py](tests/core/services/test_review.py) にあります。
+複数のテストで使う Mattermost の代替実装や DB の準備処理は [tests/support](tests/support) にまとめています。
+
+```sh
+# CLI と常駐処理
+uv run pytest -q tests/bot
+
+# 受信した投稿の解釈
+uv run pytest -q tests/core/schemas/test_posts.py
+
+# Alembic の移行と復旧（テスト用 DB が必要）
+uv run pytest -q tests/migrations
+```
+
+### 全体の検証
+
 ```sh
 uv sync --locked
 uv run ruff check .
@@ -219,7 +238,9 @@ docker compose up -d --wait db
 ITO_TEST_DATABASE_URL=postgresql://ito_app:ito_local@127.0.0.1:15432/ito uv run pytest -q
 ```
 
-各テストは独立した `ito_relay_test_*` スキーマを作成・破棄します。実運用の DB は指定しないでください。
+各 DB テストは独立した `ito_relay_test_*` スキーマを作成・破棄します。実運用の DB は指定しないでください。
+
+### ディレクトリ構成
 
 ```text
 src/

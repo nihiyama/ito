@@ -7,6 +7,7 @@
 - Python 3.11 以上。ホストと Dev Container のどちらでも同じ uv コマンドを使う。コンテナの存在をアプリの起動条件にしない。
 - 依存関係は `uv add` / `uv remove` で管理し、pyproject.toml と uv.lock を一緒に更新する。初期化は `uv sync --locked`。
 - リンターとフォーマッターは Ruff。編集後に `uv run ruff format .`、`uv run ruff check .`、`uv run ruff format --check .`、`uv run pytest -q` を実行する。
+- テストは対象の `src/<階層>/<モジュール>.py` に合わせて `tests/<階層>/test_<モジュール>.py` に置く。CLI の `src/bot/__main__.py` は `tests/bot/test_main.py` に対応する。共通処理は `tests/support` から読み込み、テストモジュール同士の import を避ける。
 - DB の変更と案件の処理は実際の PostgreSQL で検証する。Dev Container には `ITO_TEST_DATABASE_URL` がある。ホストでは README の専用 DB を使う。DB テストのスキップや、実モデル・実サーバーを使わなかった範囲は報告する。
 - 接続設定、CLI、初期化、永続化を変更したら README と .env.example を合わせて更新する。実際の設定ファイルをサンプルへコピーしない。
 
