@@ -1,6 +1,6 @@
 # ito 開発ガイド
 
-このリポジトリでは日本語でやりとりする。作業を始めるときは README.md と変更箇所のテストを読み、`git status --short` で利用者の作業を確認する。隣の ito-poc や、その DB・認証情報には依存しない。
+このリポジトリでは日本語でやりとりする。作業を始めるときは README.ja.md または README.md と変更箇所のテストを読み、`git status --short` で利用者の作業を確認する。隣の ito-poc や、その DB・認証情報には依存しない。
 
 ## 実行環境
 
@@ -9,7 +9,7 @@
 - リンターとフォーマッターは Ruff。編集後に `uv run ruff format .`、`uv run ruff check .`、`uv run ruff format --check .`、`uv run pytest -q` を実行する。
 - テストは対象の `src/<階層>/<モジュール>.py` に合わせて `tests/<階層>/test_<モジュール>.py` に置く。CLI の `src/bot/__main__.py` は `tests/bot/test_main.py` に対応する。共通処理は `tests/support` から読み込み、テストモジュール同士の import を避ける。
 - DB の変更と案件の処理は実際の PostgreSQL で検証する。Dev Container には `ITO_TEST_DATABASE_URL` がある。ホストでは README の専用 DB を使う。DB テストのスキップや、実モデル・実サーバーを使わなかった範囲は報告する。
-- 接続設定、CLI、初期化、永続化を変更したら README と .env.example を合わせて更新する。実際の設定ファイルをサンプルへコピーしない。
+- README を変更するときは英語版 `README.md` と日本語版 `README.ja.md` を一緒に更新し、切り替えリンク、コマンド、設定名、Mattermost の操作タグを両方で確認する。接続設定、CLI、初期化、永続化の変更は `.env.example` にも反映する。実際の設定ファイルをサンプルへコピーしない。
 
 ## 設計
 

@@ -1,34 +1,42 @@
-# ito（イト）
+# ito
 
-ito は Mattermost 上の質問と設計・品質レビューを仲介する Python 製の bot です。
-質問者は依頼したスレッドで回答を受け取れます。レビュアーは別のチャンネルで資料やメモを確認し、回答案のどの版を送るかを決めます。
+**English** · [日本語](README.ja.md)
 
-## 機能
+[Quick start](#quick-start) · [Use an existing Mattermost server](#use-an-existing-mattermost-server) · [Choose a model](#choose-a-model) · [Run as a service](#run-as-a-service-and-recover-deliveries) · [Development](#development)
 
-| 機能 | 動作 |
+ito is a Python bot for questions, design reviews, and quality reviews in Mattermost.
+Requesters get answers in the thread where they asked. In a separate channel, the reviewer can
+check sources, discuss the request, and approve the exact draft that goes back to the requester.
+
+## Features
+
+| Feature | How it works |
 | --- | --- |
-| 質問の受付 | レビュー専用チャンネルでのメンションを受け付け、1スレッドを1案件として扱います。追加質問も同じスレッドで受け付けます。 |
-| 一般回答と引き継ぎ | モデルが一般的な説明や追加質問を返します。担当者の判断が必要な論点は、説明できる部分を先に回答した上で引き継げます。 |
-| 回答案の確認 | レビュアー専用スレッドで下書きやメモを整理します。担当者が案IDと版を指定して送信します。入力が変わった古い案は送れません。 |
-| 資料の確認（任意） | Markdown・PDF 添付と登録済みの Git リポジトリを読み、事実、懸念、未読範囲、出典を整理します。出典一覧はレビュアー側に表示します。 |
-| レビュー観点の再利用（任意） | レビュアーが明示的に採用した観点を、条件や例外とともに別案件のレビュー準備に使います。回答の送信と観点の採用は別の操作です。 |
-| 常駐と復旧 | WebSocket で受信し、切断時には再接続と REST API による取りこぼしの回収を行います。処理位置、案件、回答案、配送状態を PostgreSQL に保存します。 |
+| One case per thread | Mention the bot in the review channel to open a case. Follow-up questions stay in the same thread. |
+| Answers and handoffs | The model can answer general questions, ask for missing details, and pass issues that need human judgment to the reviewer. It can answer part of a question before handing off the rest. |
+| Draft approval | The reviewer works with drafts and notes in a private thread and sends a specific draft ID and version. Changes to the input invalidate older drafts. |
+| Source review (optional) | ito reads Markdown and PDF attachments and registered Git repositories. It separates facts, concerns, and unread material, and shows the list of citations to the reviewer. |
+| Reusable review criteria (optional) | Reviewers can approve a criterion, its conditions, and its exceptions for use in later cases. Sending a reply and adopting a criterion are separate actions. |
+| Recovery | ito receives events over WebSocket, reconnects after interruptions, and retrieves missed posts through the REST API. PostgreSQL stores sync positions, cases, drafts, and delivery status. |
 
-`ito-poc` の `be90af4` を起点にした bot 本体です。生成デモの Web UI や評価用ダッシュボードは含みません。
+This repository builds on the bot from `ito-poc` at commit `be90af4`. It excludes the web demo and evaluation dashboard.
 
-## 最短で試す
+## Quick start
 
-新しいローカル環境で、外部のモデル API を呼ばずに送信まで試せます。既存の Mattermost を使う場合は [既存サーバーへの接続](#既存サーバーへの接続) に進んでください。
+Try a full review on a fresh local Mattermost instance without calling an external model API.
+If you already have a server, skip to [Use an existing Mattermost server](#use-an-existing-mattermost-server).
 
-### 1. 実行環境を選ぶ
+### 1. Choose where to run Python
 
-コマンドはリポジトリのルートで実行します。ローカル検証には Docker と Docker Compose v2 を使います。
-PostgreSQL は `127.0.0.1:15432`、Mattermost は `127.0.0.1:18065` に公開します。Mattermost 用 DB と ito 用 DB は別コンテナです。
+Run commands from the repository root. The local setup uses Docker and Docker Compose v2.
+It exposes PostgreSQL on `127.0.0.1:15432` and Mattermost on `127.0.0.1:18065`.
+Mattermost and ito use separate database containers.
 
-**ホストの Python を使う場合**
+**On the host**
 
-[uv](https://docs.astral.sh/uv/getting-started/installation/) と Git を用意してください。
-Python 3.11 以上をサポートし、既定の開発バージョンは 3.11 です。以下は macOS / Linux の例です。
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git.
+ito supports Python 3.11 and later. The default development version is 3.11.
+These examples use macOS or Linux.
 
 ```sh
 uv sync --locked
@@ -36,27 +44,30 @@ docker compose --profile mattermost up -d --wait db mattermost
 uv run python scripts/setup_local.py
 ```
 
-**Dev Container を使う場合**
+**In a Dev Container**
 
-ホストで次を実行し、VS Code の Dev Containers でこのディレクトリを開きます。
-「Reopen in Container」を実行すると、Python、uv、開発依存と ito 用 DB が準備されます。
+Run this command on the host, then open the repository in VS Code and select
+**Dev Containers: Reopen in Container**. The container sets up Python, uv, the development
+dependencies, and the ito database.
 
 ```sh
 docker compose --profile mattermost up -d --wait db mattermost
 ```
 
-CLI を使う場合はホストで `devcontainer up --workspace-folder .` を実行し、以降のコマンドに
-`devcontainer exec --workspace-folder .` を付けてください。コンテナのターミナルで初期化します。
+If you use the Dev Container CLI, run `devcontainer up --workspace-folder .` on the host
+and prefix subsequent container commands with `devcontainer exec --workspace-folder .`.
+From the container terminal, initialize Mattermost with the following command.
 
 ```sh
 uv run python scripts/setup_local.py --container
 ```
 
-### 2. 設定を読み込んで起動する
+### 2. Load the configuration and start ito
 
-初期化スクリプトは、この Compose で起動した**未使用のローカル Mattermost** 専用です。
-最初の管理者兼レビュアー `reviewer`、一般権限の bot `ito`、チーム `ito-local` と非公開チャンネル `review` / `reviewers` を作ります。
-設定は `.local/ito.env`、ログイン用パスワードは `.local/reviewer.password` に保存されます。2回目以降は初期化を省きます。
+Run the setup script only once, on a **fresh local Mattermost instance** started by this Compose project.
+It creates the first administrator and reviewer, `reviewer`, a regular bot account named `ito`,
+the team `ito-local`, and two private channels, `review` and `reviewers`.
+It saves the bot configuration in `.local/ito.env` and the sign-in password in `.local/reviewer.password`.
 
 ```sh
 cp -n .local/ito.env .env
@@ -65,85 +76,102 @@ uv run ito check
 uv run ito
 ```
 
-既存の `.env` は上書きされません。既存ファイルがある場合は接続先を確認してから起動してください。
-`check` は bot の認証、チャンネルへの参加、DB 移行とモデル設定を確認し、初回に配送先を DB に登録します。
-`relay_started` が表示されたら [Mattermost](http://localhost:18065) に `reviewer` でログインします。停止は Ctrl+C です。
+The copy command preserves an existing `.env`. Check its connection settings before starting the bot.
+The `check` command verifies the bot's credentials, channel membership, database revision, and model
+settings. On the first run it records the channel and account IDs in the database.
 
-### 3. 1件レビューする
+When the log shows `relay_started`, sign in to [Mattermost](http://localhost:18065) as `reviewer`.
+Press Ctrl+C in the terminal to stop ito.
 
-1. `review` に新規投稿で `@ito この設計をレビューしてください。` と送ります。
-2. `reviewers` に作られた案件のスレッドで `@ito 再試行の回数上限を決めてください。確認ありがとうございます。` と返信します。
-3. 「送信予定本文」を確認し、表示された案IDと版を使って、同じスレッドで例えば `@ito #送信 A1 v1` と返信します。
-4. `review` の元スレッドに回答が1件届いたことを確認します。終了する場合は `@ito #完了` を投稿します。
+### 3. Try a review
 
-`mock` の文章は動作確認用の固定例です。一般回答だけを試すには `@ito HTTP とは何ですか？` と新規投稿します。
-メンションのない内部メモがそのまま転送されることはありません。回答案に含まれた内容は送信前に確認してください。
+The bot uses Japanese command tags and prompts. Copy the Japanese examples below to exercise
+the mock workflow. If your bot has a name other than `ito`, replace `@ito` with its actual mention.
 
-## 既存サーバーへの接続
+1. In `review`, start a new thread with `@ito この設計をレビューしてください。` (“Please review this design.”).
+2. Open the corresponding thread in `reviewers` and reply with `@ito 再試行の回数上限を決めてください。確認ありがとうございます。` (“Please set a retry limit. Thanks for checking.”).
+3. Read the proposed message under **送信予定本文** (“Message to send”). Reply in the same thread using the draft ID and version shown by the bot, for example `@ito #送信 A1 v1` (“Send draft A1, version 1”).
+4. Check that exactly one approved reply arrived in the original `review` thread. Post `@ito #完了` to close the case.
 
-1. ホストでは `uv sync --locked`、開発 DB だけを使うなら `docker compose up -d --wait db` を実行します。Dev Container ではどちらも自動です。外部 PostgreSQL を使う場合は専用の DB `ito` とその所有者 `ito_app` を用意します。ローカル用の固定パスワードは本番で使わないでください。
-2. Mattermost の Bot アカウント作成を有効にし、統合機能から通常権限の bot を作成してトークンを控えます。bot をチームと下表の2チャンネルに追加します。レビュアーも両方に参加させてください。
-3. `cp -n .env.example .env` と `chmod 600 .env` を実行し、DB 接続先、Mattermost の URL、bot 名とトークンを設定します。
-4. `uv run ito ids --reviewer alice` の `alice` を実際のユーザー名に置き換え、表示された ID を `.env` に記入します。
-5. `uv run alembic upgrade head` → `uv run ito check` → `uv run ito` の順に実行します。初回の同期開始より前の投稿は新規案件として取り込みません。
+The `mock` profile returns fixed examples. To try a general question, start a new thread with
+`@ito HTTP とは何ですか？` (“What is HTTP?”). Internal notes without a mention stay in the
+reviewer's thread. Check the draft before sending because it may incorporate those notes.
 
-| 環境変数 | 設定内容 |
+## Use an existing Mattermost server
+
+1. On the host, run `uv sync --locked`. To start just the bundled development database, run `docker compose up -d --wait db`. The Dev Container handles both steps automatically. For an external PostgreSQL server, create a dedicated database named `ito` owned by `ito_app`. Use separate credentials in production.
+2. Enable bot account creation in Mattermost. Under **Integrations**, create a bot with regular member permissions and save its token. Add the bot to the team and both channels listed below. Add the reviewer to both channels as well.
+3. Copy the [configuration template](.env.example) with `cp -n .env.example .env` and run `chmod 600 .env`. Set the database URL, Mattermost URL, bot username, and token.
+4. Run `uv run ito ids --reviewer alice` with the reviewer's actual username in place of `alice`. Copy the returned IDs into `.env`.
+5. Run `uv run alembic upgrade head`, then `uv run ito check`, then `uv run ito`. Posts from before the first sync do not open new cases.
+
+| Environment variable | What to set |
 | --- | --- |
-| `ITO_DATABASE_URL` | `postgresql://ito_app:password@host:5432/ito`。Dev Container と常駐用 Compose は同梱 DB への接続を設定します。 |
-| `MATTERMOST_URL` | bot から接続する URL。末尾に `/api/v4` は付けません。ローカルのホストでは `http://localhost:18065`、Compose 内では `http://mattermost:8065` です。 |
-| `ITO_MATTERMOST_PUBLIC_URL` | 人がスレッドのリンクを開く URL。省略時は `MATTERMOST_URL`。ローカルではどちらの環境でも `http://localhost:18065` を使います。 |
-| `MATTERMOST_BOT_TOKEN` | bot 本人のアクセストークン。ファイルで渡す場合は代わりに `MATTERMOST_BOT_TOKEN_FILE` だけを指定します。 |
-| `MATTERMOST_BOT_USERNAME` | `@` を除いた bot 名。指定するとトークンの所有者と照合します。省略時は API から取得します。 |
-| `ITO_REVIEW_CHANNEL_ID` | **レビュー専用**。質問者、レビュアー、関係者が依頼と回答を共有する受付先を1つ指定します。 |
-| `ITO_REVIEWER_CHANNEL_ID` | **レビュアー専用**。メモ、回答案、送信指示を扱う別のチャンネルを1つ指定します。参加者を制限した非公開チャンネルを使ってください。 |
-| `ITO_REVIEWER_USER_ID` | 送信・却下・完了などを指示できるレビュアー1人のユーザー ID。 |
-| `ITO_RELAY_REFRESH_SECONDS` / `ITO_RELAY_HTTP_TIMEOUT` | 定期同期の間隔と HTTP タイムアウト。既定はそれぞれ30秒、10秒です。 |
+| `ITO_DATABASE_URL` | Use a PostgreSQL URL such as `postgresql://ito_app:password@host:5432/ito`. The Dev Container and the Compose bot service connect to the bundled database automatically. |
+| `MATTERMOST_URL` | The server URL as seen by the bot. Omit the `/api/v4` suffix. Use `http://localhost:18065` on the local host or `http://mattermost:8065` inside Compose. |
+| `ITO_MATTERMOST_PUBLIC_URL` | The URL people use to open thread links. Defaults to `MATTERMOST_URL`. Use `http://localhost:18065` for both local setups. |
+| `MATTERMOST_BOT_TOKEN` | The bot account's access token. To read it from a file, set only `MATTERMOST_BOT_TOKEN_FILE` instead. |
+| `MATTERMOST_BOT_USERNAME` | The bot name without `@`. If set, ito checks it against the token owner. Otherwise ito reads the name from the API. |
+| `ITO_REVIEW_CHANNEL_ID` | **Review channel** for requests and answers shared by requesters, the reviewer, and other participants. Specify one channel. |
+| `ITO_REVIEWER_CHANNEL_ID` | **Reviewer channel** for internal notes, drafts, and send commands. Choose a separate private channel with restricted membership. |
+| `ITO_REVIEWER_USER_ID` | The user ID of the one reviewer who can send drafts, reject requests, and close cases. |
+| `ITO_RELAY_REFRESH_SECONDS` / `ITO_RELAY_HTTP_TIMEOUT` | Sync interval and HTTP timeout in seconds. Defaults are 30 and 10 respectively. |
 
-チャンネルとユーザーには26文字の ID を使います。同一のチャンネルを両方に指定することや、複数の ID を列挙することはできません。
-bot が他のチャンネルに参加していても、その投稿は案件として保存・配送しません。最初に登録した公開 URL、チャンネルの組、bot またはレビュアーの ID と異なる設定では起動を停止します。別環境の検証には独立した DB を使ってください。
+Use 26-character channel and user IDs. The two channel IDs must be distinct, and each variable accepts
+one ID. Even if the bot belongs to other channels, it ignores their posts.
+Startup stops if the public URL, channel pair, bot ID, or reviewer ID differs from the initial registration.
+Use a separate database to try another environment.
 
-## モデルの選択
+## Choose a model
 
-`ITO_MODEL_PROFILE` で接続先を1つ選びます。`.env.example` は `mock`、変数を省略すると `disabled` です。
+Set `ITO_MODEL_PROFILE` to one of the following values. The `.env.example` file selects `mock`.
+If you omit the variable, ito defaults to `disabled`.
 
-| 値 | 動作と必須設定 |
+| Profile | Behavior and required settings |
 | --- | --- |
-| `disabled` | 受付と人への引き継ぎのみ。回答案の生成・確定送信は無効です。 |
-| `mock` | モデル API に接続せず、質問、引き継ぎ、回答案、送信を再現します。 |
-| `openai` | `OPENAI_MODEL` と `OPENAI_API_KEY` を指定して OpenAI Responses API に接続します。 |
-| `litellm` | `LITELLM_BASE_URL`（例 `https://proxy.example.org/v1`）、`LITELLM_MODEL`（プロキシのモデル別名）、`LITELLM_API_KEY` を指定します。 |
+| `disabled` | Accepts requests and hands them to a human. Draft generation and sending approved drafts are disabled. |
+| `mock` | Simulates questions, handoffs, drafts, and delivery without calling a model API. |
+| `openai` | Uses the OpenAI Responses API. Set `OPENAI_MODEL` and `OPENAI_API_KEY`. |
+| `litellm` | Set `LITELLM_BASE_URL` (for example, `https://proxy.example.org/v1`), `LITELLM_MODEL` (the proxy's model alias), and `LITELLM_API_KEY`. |
 
-LiteLLM は OpenAI 互換の **LiteLLM Proxy** 経由で使います。モデルは Responses API、関数呼び出し、厳密な JSON Schema 出力、利用トークン数の返却に対応したものを選んでください。PDF の画像解析には画像入力も必要です。接続に失敗しても別のプロバイダーには切り替えません。
+ito connects to LiteLLM through the OpenAI-compatible **LiteLLM Proxy**. Choose a model that supports
+the Responses API, function calling, strict JSON Schema output, and token usage reporting.
+Analyzing PDF images also requires image input. ito never switches providers automatically after a failure.
 
-`uv run ito model-check` は設定と DB 上の利用枠を確認します。実際のモデル API は呼びません。
-モデルを使う未完了案件がある間は、異なるプロファイルやモデル名での起動を拒否します。
-通常は評価IDの発行は不要です。案件別の呼び出し回数・使用量に制限がありますが、全案件を通した課金上限はありません。料金と利用上限は接続先でも管理してください。
+Run `uv run ito model-check` to check the configuration and database usage limits without calling
+the model API. While a model-backed case remains open, ito refuses to start with a different profile
+or model name.
 
-評価で複数の案件に共通の利用枠を設定する場合は、例えば
+Normal operation requires no evaluation ID. Each case has call and usage limits. Configure spending
+limits with the provider because ito does not impose a billing cap across all cases.
+To share a usage limit across evaluation cases, run
 `uv run ito evaluations create --profile mock --contract review-perspectives-v1`
-で作成した ID を `ITO_MODEL_EVALUATION_ID` に指定します。`limit_nano` は内部の重み付き使用量の上限です。実際の料金は契約やモデルで異なります。
+and set `ITO_MODEL_EVALUATION_ID` to the returned ID. The `limit_nano` field measures weighted
+usage inside ito. Actual charges depend on your provider and model.
 
-**データの取り扱い**　実モデルを選ぶと、質問、担当者のメモ、読み取った資料などが選択した接続先に送られる場合があります。
-`store=false` を指定します。プロキシと上流側の保存設定も確認してください。案件本文は PostgreSQL に、資料は資料保存先に残ります。`.env`、`.local/`、`.data/` は Git に含めません。
+**Data handling.** When you select a live model, ito may send questions, reviewer notes, and
+source material to the configured endpoint. Requests specify `store=false`. Check retention
+settings at both the proxy and the upstream provider. PostgreSQL retains case text, and the
+configured storage directory retains source files. Keep `.env`, `.local/`, and `.data/` out of Git.
 
-## 追加操作と資料
+## Commands and source material
 
-| 投稿例 | 投稿場所と動作 |
+| Example post | Where to use it and what it does |
 | --- | --- |
-| `@ito #状況` | 案件の各スレッドで、現在の状態と次の操作を表示します。 |
-| `@ito #取下げ` | 質問者が元スレッドで依頼を取り下げます。 |
-| `@ito #案破棄 A1 v2` | レビュアーが内部スレッドで指定した版を破棄します。 |
-| `@ito #完了` / `@ito #却下` / `@ito #再開` | レビュアーが案件をアーカイブ、または再開します。チャンネルは維持されます。 |
-| `@ito #観点採用 C1 v1` | レビュアーが表示された候補の内容と適用条件を確認して採用します。 |
+| `@ito #状況` | In either thread, show the current status and the next step. |
+| `@ito #取下げ` | The requester withdraws the request in the original thread. |
+| `@ito #案破棄 A1 v2` | The reviewer discards the specified draft version in the private thread. |
+| `@ito #完了` / `@ito #却下` / `@ito #再開` | The reviewer completes, rejects, or reopens the case. Closing a case leaves both channels in place. |
+| `@ito #観点採用 C1 v1` | The reviewer adopts a proposed review criterion after checking its wording and applicability. |
 
-- 資料を読む場合は `ITO_SOURCE_ENABLED=true` とし、`ITO_SOURCE_STORAGE_DIR` に書き込み可能な永続領域を指定します。新しい依頼に Markdown または PDF を添付してください。macOS では PDF 変換の仮想メモリ上限を設定できないため、メモリ制限が必要な場合は Linux コンテナで実行します。
-- Git を読む場合は `ITO_GIT_REPOSITORIES_FILE` に登録ファイルのパスを指定します。例は `[{"alias":"design","url":"https://github.com/example/design.git","paths":["docs"]}]` です。依頼に登録 URL と `ref=main path=docs/design.md` を書きます。取得した commit を固定し、対象コードは実行しません。
-- レビュー観点の再利用は `ITO_PERSPECTIVES_ENABLED=true` で有効化します。`ITO_PERSPECTIVES_CORPUS` で観点の集合を分けられます。資料と観点の設定は有効化後の新規案件から適用します。
+- **Attachments.** Set `ITO_SOURCE_ENABLED=true` and point `ITO_SOURCE_STORAGE_DIR` at writable, persistent storage. Attach a Markdown or PDF file to a new request. On macOS, the PDF worker cannot set a virtual memory limit. Use a Linux container if you need that limit.
+- **Git.** Set `ITO_GIT_REPOSITORIES_FILE` to the path of a registry file. An example entry is `[{"alias":"design","url":"https://github.com/example/design.git","paths":["docs"]}]`. Include the registered URL and `ref=main path=docs/design.md` in the request. ito pins the retrieved commit and never executes code from the repository.
+- **Review criteria.** Set `ITO_PERSPECTIVES_ENABLED=true` to reuse confirmed criteria. Use `ITO_PERSPECTIVES_CORPUS` to separate collections. Settings for source material and criteria apply to new cases opened after activation.
 
-## 常駐運用と復旧
+## Run as a service and recover deliveries
 
-手元の Docker Compose で常駐させる場合は、先に前面で動いている bot を停止します。
-`.env` の `MATTERMOST_URL` をコンテナから到達できる URL にします。同梱 Mattermost は `http://mattermost:8065` です。公開 URL は変更しません。
+Stop any foreground bot process first. In `.env`, set `MATTERMOST_URL` to a URL reachable from
+the bot container. For the bundled Mattermost server, use `http://mattermost:8065`. Keep the public URL unchanged.
 
 ```sh
 docker compose -f compose.yaml -f compose.bot.yaml build bot
@@ -153,9 +181,11 @@ docker compose -f compose.yaml -f compose.bot.yaml up -d bot
 docker compose -f compose.yaml -f compose.bot.yaml logs -f bot
 ```
 
-`restart: unless-stopped` で異常終了後や Docker 再起動時に復帰します。DB のロックで同じスキーマの bot の二重起動を防ぎます。
-更新時は `docker compose -f compose.yaml -f compose.bot.yaml stop bot` を実行してから上の手順を繰り返します。
-ホストで直接常駐させる場合は、サービス管理ツールに作業ディレクトリと `.venv/bin/ito`、異常終了時の再起動を設定します。
+The `restart: unless-stopped` policy brings the bot back after a crash or Docker restart.
+A database lock prevents two bots from running against the same schema. To update ito, run
+`docker compose -f compose.yaml -f compose.bot.yaml stop bot` and repeat the commands above.
+To run directly on the host, configure your service manager with the repository as the working
+directory, `.venv/bin/ito` as the executable, and automatic restart on failure.
 
 ```sh
 uv run ito cases list
@@ -164,17 +194,21 @@ uv run ito deliveries list
 uv run ito deliveries reconcile "$DELIVERY_ID"
 ```
 
-上の `DELIVERY_ID` には `deliveries list` に表示された配送の UUID を指定します。配送結果が `unknown` のときは、Mattermost 側の投稿と照合し、無条件の再送を避けます。
-`reconcile` は既存投稿を照合する操作です。未送信を管理者が確認できた場合だけ、bot 停止後に `ito deliveries resolve-not-sent --help` に従って解除し、改めて送信を指示します。
+Before running the last command, set the shell variable `DELIVERY_ID` to a delivery UUID from
+`deliveries list`. When delivery status is `unknown`, use `reconcile` to look for an existing
+Mattermost post before attempting to send again. Only after an administrator confirms the post was
+never sent should you stop the bot, follow `ito deliveries resolve-not-sent --help` to clear the
+hold, and issue a new send command.
 
-検証環境全体を止めるには `docker compose -f compose.yaml -f compose.bot.yaml --profile '*' stop` を使います。bot 用の `.env` を作っていない場合は `docker compose --profile '*' stop` で停止できます。
-名前付きボリュームには DB、Mattermost、資料が残ります。再起動時は同じ DB と資料保存先を組み合わせてください。
+To stop the local stack, use `docker compose -f compose.yaml -f compose.bot.yaml --profile '*' stop`.
+If you have no bot `.env` file, use `docker compose --profile '*' stop`. Named volumes retain the
+databases, Mattermost data, and source files. Reuse the same database and source storage together on restart.
 
-## DB マイグレーション
+## Database migrations
 
-[alembic.ini](alembic.ini) と [src/migrations](src/migrations) で Alembic を構成しています。
-接続先は環境変数または `.env` の `ITO_DATABASE_URL` から取得します。通常は `ito_relay` スキーマを使います。
-bot を停止してから、リポジトリのルートで実行してください。
+Alembic uses [alembic.ini](alembic.ini) and [src/migrations](src/migrations).
+It reads `ITO_DATABASE_URL` from the environment or `.env` and normally uses the `ito_relay` schema.
+Stop the bot and run these commands from the repository root.
 
 ```sh
 uv run alembic upgrade head
@@ -182,46 +216,49 @@ uv run alembic current
 uv run alembic check
 ```
 
-`uv run ito migrate` と Docker の `bot migrate` も同じ Alembic の `upgrade head` を実行します。
-適用済みの版は `alembic_version` に記録され、起動時にコードの版と照合します。
-旧方式で作成した DB では、初回の更新時に `schema_migrations` のファイル名、順序、チェックサムを検証します。
-一致した範囲は適用済みとして引き継ぎ、残りのリビジョンだけを実行します。履歴に欠落や不一致があれば停止します。
+Both `uv run ito migrate` and Docker's `bot migrate` also run Alembic's `upgrade head`.
+ito records the applied revision in `alembic_version` and checks it against the code at startup.
+On the first upgrade of a database created by the previous migration system, ito checks the file
+names, order, and checksums in `schema_migrations`. It recognizes matching revisions as already
+applied and runs only the remaining ones. Missing or inconsistent history stops the upgrade.
 
-### モデル変更からリビジョンを作る
+### Generate a revision from model changes
 
-1. 開発 DB に `uv run alembic upgrade head` を適用します。
-2. [src/core/models](src/core/models) の SQLAlchemy モデルを変更します。新規モジュールは `__init__.py` から読み込み、`Base.metadata` に登録します。
-3. 次のコマンドで差分を生成します。メッセージは実際の変更に合わせてください。
+1. Bring the development database up to date with `uv run alembic upgrade head`.
+2. Edit the SQLAlchemy models in [src/core/models](src/core/models). Import new modules in `__init__.py` so that Alembic sees the tables in `Base.metadata`.
+3. Generate a revision. Replace the example message with a description of your change.
 
 ```sh
 uv run alembic revision --autogenerate -m "add reviewer notification preference"
 ```
 
-4. [src/migrations/versions](src/migrations/versions) に生成された `upgrade()` と `downgrade()` を確認します。列の名前変更、CHECK 制約、部分インデックス、既存データの変換は必要に応じて補います。
-5. `uv run alembic upgrade head` と `uv run alembic check` を実行し、以下の DB テストで検証します。履歴は `uv run alembic history` で確認できます。
+4. Review `upgrade()` and `downgrade()` in [src/migrations/versions](src/migrations/versions). Check column renames, CHECK constraints, partial indexes, and data conversions manually.
+5. Run `uv run alembic upgrade head` and `uv run alembic check`, then run the database tests below. Use `uv run alembic history` to inspect the revision history.
 
-適用済みのリビジョンを直す場合も新しいリビジョンを追加してください。downgrade はデータを失う場合があるため、検証には使い捨ての DB を使います。
+Create a new revision to correct one that is already applied. Test downgrades on a disposable
+database because they can delete data.
 
-## 開発
+## Development
 
-### テスト
+### Tests
 
-テストは `src/` と同じ階層の `tests/` に、対象モジュールに対応する `test_*.py` として配置します。
-例えば [案件処理](src/core/services/review.py) のテストは [tests/core/services/test_review.py](tests/core/services/test_review.py) にあります。
-複数のテストで使う Mattermost の代替実装や DB の準備処理は [tests/support](tests/support) にまとめています。
+Tests mirror the `src/` layout under `tests/` and use `test_*.py` filenames.
+For example, [review.py](src/core/services/review.py) has its tests in
+[tests/core/services/test_review.py](tests/core/services/test_review.py).
+Shared helpers, including the Mattermost test double and database setup, live in [tests/support](tests/support).
 
 ```sh
-# CLI と常駐処理
+# CLI and long-running worker
 uv run pytest -q tests/bot
 
-# 受信した投稿の解釈
+# Parsing incoming posts
 uv run pytest -q tests/core/schemas/test_posts.py
 
-# Alembic の移行と復旧（テスト用 DB が必要）
+# Alembic upgrades and recovery (requires the test database)
 uv run pytest -q tests/migrations
 ```
 
-### 全体の検証
+### Run all checks
 
 ```sh
 uv sync --locked
@@ -230,28 +267,28 @@ uv run ruff format --check .
 uv run pytest -q
 ```
 
-DB テストは `ITO_TEST_DATABASE_URL` を指定した場合に実行します。Dev Container では設定済みです。
-ホストで同梱 DB を使って全テストを実行する例を示します。Git と OpenSSL も必要です。
+Database tests run when `ITO_TEST_DATABASE_URL` is set. The Dev Container sets it automatically.
+To run the full suite against the bundled database on the host, install Git and OpenSSL and run these commands.
 
 ```sh
 docker compose up -d --wait db
 ITO_TEST_DATABASE_URL=postgresql://ito_app:ito_local@127.0.0.1:15432/ito uv run pytest -q
 ```
 
-各 DB テストは独立した `ito_relay_test_*` スキーマを作成・破棄します。実運用の DB は指定しないでください。
+Each database test creates and drops a separate `ito_relay_test_*` schema. Use a dedicated test database.
 
-### ディレクトリ構成
+### Directory layout
 
 ```text
 src/
-├── migrations/      Alembic の実行環境と versions/ のリビジョン
+├── migrations/      Alembic environment and revisions in versions/
 ├── core/
-│   ├── infra/       設定、DB エンジン、Mattermost、モデル、資料取得
-│   ├── crud/        DB の読み書き、ロック、受信・配送キュー
-│   ├── models/      SQLAlchemy のテーブル定義
-│   ├── schemas/     Pydantic の投稿・モデル入出力とプロンプト
-│   └── services/    案件、回答案、資料、レビュー観点、配送の判断
-└── bot/             CLI、常駐ループ、再接続と同期
+│   ├── infra/       Settings, database engine, Mattermost, models, and source retrieval
+│   ├── crud/        Database access, locks, and inbound and outbound queues
+│   ├── models/      SQLAlchemy table definitions
+│   ├── schemas/     Pydantic post and model contracts and prompts
+│   └── services/    Case workflows, drafts, sources, review criteria, and delivery decisions
+└── bot/             CLI, main loop, reconnection, and synchronization
 ```
 
-[開発時のルール](AGENTS.md) · [MIT License](LICENSE)
+[Development guidelines (Japanese)](AGENTS.md) · [MIT License](LICENSE)
