@@ -1,0 +1,15 @@
+services:
+  bot:
+    build: .
+    env_file: ${ITO_ENV_FILE:-.env}
+    environment:
+      ITO_DATABASE_URL: postgresql://ito_app:ito_local@db:5432/ito
+      ITO_SOURCE_STORAGE_DIR: /var/lib/ito/sources
+    volumes:
+      - sources:/var/lib/ito/sources
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s

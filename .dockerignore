@@ -1,0 +1,9 @@
+*
+!src/
+!src/**
+!README.md
+!LICENSE
+!pyproject.toml
+!uv.lock
+!alembic.ini
+**/__pycache__/

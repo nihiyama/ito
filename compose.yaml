@@ -1,0 +1,95 @@
+name: ito
+
+x-local-db: &local-db
+  ITO_DATABASE_URL: postgresql://ito_app:ito_local@db:5432/ito
+  ITO_SOURCE_STORAGE_DIR: /var/lib/ito/sources
+
+services:
+  db:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_PASSWORD: local_postgres_only
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./docker/init.sql:/docker-entrypoint-initdb.d/ito.sql:ro
+    ports:
+      - "127.0.0.1:15432:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "ito_app", "-d", "ito"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  dev:
+    profiles: [dev]
+    image: mcr.microsoft.com/devcontainers/python:1-3.13-bookworm
+    init: true
+    command: sleep infinity
+    volumes:
+      - .:/workspaces/ito
+      - dev-venv:/workspaces/ito/.venv
+      - sources:/var/lib/ito/sources
+    environment:
+      <<: *local-db
+      UV_LINK_MODE: copy
+      ITO_TEST_DATABASE_URL: postgresql://ito_app:ito_local@db:5432/ito
+    depends_on:
+      db:
+        condition: service_healthy
+
+  mm-db:
+    profiles: [mattermost]
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_USER: mm
+      POSTGRES_PASSWORD: mm_local
+      POSTGRES_DB: mattermost
+    volumes:
+      - mm-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "mm", "-d", "mattermost"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  mattermost:
+    profiles: [mattermost]
+    image: mattermost/mattermost-team-edition:11.7.15
+    platform: linux/amd64
+    environment:
+      MM_SQLSETTINGS_DRIVERNAME: postgres
+      MM_SQLSETTINGS_DATASOURCE: postgres://mm:mm_local@mm-db:5432/mattermost?sslmode=disable
+      MM_SERVICESETTINGS_SITEURL: http://localhost:18065
+      MM_SERVICESETTINGS_ENABLELOCALMODE: "true"
+      MM_SERVICESETTINGS_ENABLEBOTACCOUNTCREATION: "true"
+      MM_EMAILSETTINGS_SENDEMAILNOTIFICATIONS: "false"
+      MM_LOGSETTINGS_ENABLEFILE: "false"
+    ports:
+      - "127.0.0.1:18065:8065"
+    volumes:
+      - mm-config:/mattermost/config
+      - mm-data:/mattermost/data
+      - mm-plugins:/mattermost/plugins
+      - mm-client-plugins:/mattermost/client/plugins
+    depends_on:
+      mm-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/mattermost/bin/mmctl", "system", "status", "--local"]
+      interval: 5s
+      timeout: 10s
+      retries: 36
+      start_period: 45s
+    restart: unless-stopped
+
+volumes:
+  db-data:
+  dev-venv:
+  sources:
+  mm-db-data:
+  mm-config:
+  mm-data:
+  mm-plugins:
+  mm-client-plugins:
